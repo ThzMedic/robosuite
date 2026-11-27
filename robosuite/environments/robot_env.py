@@ -25,9 +25,9 @@ class RobotEnv(MujocoEnv):
             dict if same controller is to be used for all robots or else it should be a list of the same length as
             "robots" param
 
-        mount_types (None or str or list of str): type of mount, used to instantiate mount models from mount factory.
+        mount_types (str or list of str): type of mount, used to instantiate mount models from mount factory.
             Default is "default", which is the default mount associated with the robot(s) the 'robots' specification.
-            None results in no mount, and any other (valid) model overrides the default mount. Should either be
+            "NullMount" results in no mount, and any other (valid) model overrides the default mount. Should either be
             single str if same mount type is to be used for all robots or else it should be a list of the same
             length as "robots" param
 
@@ -53,9 +53,9 @@ class RobotEnv(MujocoEnv):
 
         has_offscreen_renderer (bool): True if using off-screen rendering
 
-        render_camera (str): Name of camera to render if `has_renderer` is True. Setting this value to 'None'
+        render_camera (str or list of str): Name of camera to render if `has_renderer` is True. Setting this value to 'None'
             will result in the default angle being applied, which is useful as it can be dragged / panned by
-            the user using the mouse
+            the user using the mouse. When a list of strings is provided, it will render from multiple camera angles.
 
         render_collision_mesh (bool): True if rendering collision meshes in camera. False otherwise.
 
@@ -77,6 +77,9 @@ class RobotEnv(MujocoEnv):
 
         hard_reset (bool): If True, re-loads model, sim, and render object upon a reset call, else,
             only calls sim.reset and resets all robosuite-internal variables
+
+        load_model_on_init (bool): If True, load and initialize the model and renderer in __init__ constructor,
+            else, initialize these components in the first call to reset()
 
         camera_names (str or list of str): name of camera to be rendered. Should either be single str if
             same name is to be used for all cameras' rendering or else it should be a list of cameras to render.
@@ -139,6 +142,7 @@ class RobotEnv(MujocoEnv):
         horizon=1000,
         ignore_done=False,
         hard_reset=True,
+        load_model_on_init=True,
         camera_names="agentview",
         camera_heights=256,
         camera_widths=256,
@@ -230,6 +234,7 @@ class RobotEnv(MujocoEnv):
             horizon=horizon,
             ignore_done=ignore_done,
             hard_reset=hard_reset,
+            load_model_on_init=load_model_on_init,
             renderer=renderer,
             renderer_config=renderer_config,
             seed=seed,
@@ -523,7 +528,7 @@ class RobotEnv(MujocoEnv):
 
         # Reset robot and update action space dimension along the way
         for robot in self.robots:
-            robot.reset(deterministic=self.deterministic_reset)
+            robot.reset(deterministic=self.deterministic_reset, rng=self.rng)
             self._action_dim += robot.action_dim
 
         # Update cameras if appropriate

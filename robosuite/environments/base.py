@@ -9,7 +9,8 @@ import robosuite
 import robosuite.macros as macros
 import robosuite.utils.sim_utils as SU
 from robosuite.renderers.base import load_renderer_config
-from robosuite.utils import OpenCVRenderer, SimulationError, XMLError
+from robosuite.renderers.viewer import OpenCVViewer
+from robosuite.utils import SimulationError, XMLError
 from robosuite.utils.binding_utils import MjRenderContextOffscreen, MjSim
 
 REGISTERED_ENVS = {}
@@ -62,9 +63,9 @@ class MujocoEnv(metaclass=EnvMeta):
         has_renderer (bool): If true, render the simulation state in
             a viewer instead of headless mode.
         has_offscreen_renderer (bool): True if using off-screen rendering.
-        render_camera (str): Name of camera to render if `has_renderer` is True. Setting this value to 'None'
+        render_camera (str or list of str): Name of camera to render if `has_renderer` is True. Setting this value to 'None'
             will result in the default angle being applied, which is useful as it can be dragged / panned by
-            the user using the mouse
+            the user using the mouse. When a list of strings is provided, it will render from multiple camera angles.
         render_collision_mesh (bool): True if rendering collision meshes
             in camera. False otherwise.
         render_visual_mesh (bool): True if rendering visual meshes
@@ -81,6 +82,8 @@ class MujocoEnv(metaclass=EnvMeta):
         ignore_done (bool): True if never terminating the environment (ignore @horizon).
         hard_reset (bool): If True, re-loads model, sim, and render object upon a reset call, else,
             only calls sim.reset and resets all robosuite-internal variables
+        load_model_on_init (bool): If True, load and initialize the model and renderer in __init__ constructor,
+            else, initialize these components in the first call to reset()
         renderer (str): string for the renderer to use
         renderer_config (dict): dictionary for the renderer configurations
         seed (int): environment seed. Default is None, where environment is unseeded, ie. random
@@ -101,6 +104,7 @@ class MujocoEnv(metaclass=EnvMeta):
         horizon=1000,
         ignore_done=False,
         hard_reset=True,
+        load_model_on_init=True,
         renderer="mjviewer",
         renderer_config=None,
         seed=None,
@@ -109,6 +113,8 @@ class MujocoEnv(metaclass=EnvMeta):
         self.has_renderer = has_renderer
         # offscreen renderer needed for on-screen rendering
         self.has_offscreen_renderer = (has_renderer and renderer != "mjviewer") or has_offscreen_renderer
+        if render_camera is not None and isinstance(render_camera, str):
+            render_camera = [render_camera]
         self.render_camera = render_camera
         self.render_collision_mesh = render_collision_mesh
         self.render_visual_mesh = render_visual_mesh
@@ -140,31 +146,44 @@ class MujocoEnv(metaclass=EnvMeta):
 
         self._ep_meta = {}
 
-        # Load the model
-        self._load_model()
+        self.load_model_on_init = load_model_on_init
 
-        # Initialize the simulation
-        self._initialize_sim()
+        # variable to keep track of whether the env has been fully initialized
+        self._env_is_initialized = False
 
-        # initializes the rendering
-        self.initialize_renderer()
+        if self.load_model_on_init:
+            # Load the model
+            self._load_model()
 
-        # the variables will be set later.
-        # need to set to None, in case these variables are referenced before being set
-        self.viewer = None
-        self.viewer_get_obs = None
+            # Initialize the simulation
+            self._initialize_sim()
 
-        # Run all further internal (re-)initialization required
-        self._reset_internal()
+            # initializes the rendering
+            self.initialize_renderer()
 
-        # Load observables
-        if hasattr(self.viewer, "_setup_observables"):
-            self._observables = self.viewer._setup_observables()
+            # the variables will be set later.
+            # need to set to None, in case these variables are referenced before being set
+            self.viewer = None
+            self.viewer_get_obs = None
+
+            # Run all further internal (re-)initialization required
+            self._reset_internal()
+
+            # Load observables
+            if hasattr(self.viewer, "_setup_observables"):
+                self._observables = self.viewer._setup_observables()
+            else:
+                self._observables = self._setup_observables()
+
+            # check if viewer has get observations method and set a flag for future use.
+            self.viewer_get_obs = hasattr(self.viewer, "_get_observations")
+            self._env_is_initialized = True
         else:
-            self._observables = self._setup_observables()
-
-        # check if viewer has get observations method and set a flag for future use.
-        self.viewer_get_obs = hasattr(self.viewer, "_get_observations")
+            # the variables will be set later.
+            # need to set to None, in case these variables are referenced before being set
+            self.sim = None
+            self.viewer = None
+            self.viewer_get_obs = None
 
     def initialize_renderer(self):
         self.renderer = self.renderer.lower()
@@ -175,10 +194,11 @@ class MujocoEnv(metaclass=EnvMeta):
         if self.renderer == "mujoco":
             pass
         elif self.renderer == "mjviewer":
-            from robosuite.renderers.mjviewer.mjviewer_renderer import MjviewerRenderer
+            from robosuite.renderers.viewer import MjviewerRenderer
 
             if self.render_camera is not None:
-                camera_id = self.sim.model.camera_name2id(self.render_camera)
+                assert len(self.render_camera) == 1, "Only one camera can be specified for mjviewer"
+                camera_id = self.sim.model.camera_name2id(self.render_camera[0])
             else:
                 camera_id = None
             self.viewer = MjviewerRenderer(env=self, camera_id=camera_id, **self.renderer_config)
@@ -267,7 +287,7 @@ class MujocoEnv(metaclass=EnvMeta):
         if self.renderer == "mjviewer":
             self._destroy_viewer()
 
-        if self.hard_reset and not self.deterministic_reset:
+        if (self.sim is None) or (self.hard_reset and not self.deterministic_reset):
             if self.renderer == "mujoco":
                 self._destroy_viewer()
                 self._destroy_sim()
@@ -277,9 +297,33 @@ class MujocoEnv(metaclass=EnvMeta):
         else:
             self.sim.reset()
 
-        # Reset necessary robosuite-centric variables
-        self._reset_internal()
-        self.sim.forward()
+        if self._env_is_initialized is True:
+            # Reset necessary robosuite-centric variables
+            self._reset_internal()
+            self.sim.forward()
+        else:
+            # initializes the rendering
+            self.initialize_renderer()
+
+            # the variables will be set later.
+            # need to set to None, in case these variables are referenced before being set
+            self.viewer = None
+            self.viewer_get_obs = None
+
+            # Run all further internal (re-)initialization required
+            self._reset_internal()
+            self.sim.forward()
+
+            # Load observables
+            if hasattr(self.viewer, "_setup_observables"):
+                self._observables = self.viewer._setup_observables()
+            else:
+                self._observables = self._setup_observables()
+
+            # check if viewer has get observations method and set a flag for future use.
+            self.viewer_get_obs = hasattr(self.viewer, "_get_observations")
+            self._env_is_initialized = True
+
         # Setup observables, reloading if
         self._obs_cache = {}
         self._reset_observables()
@@ -318,12 +362,15 @@ class MujocoEnv(metaclass=EnvMeta):
         # create visualization screen or renderer
         if self.has_renderer and self.viewer is None:
             if self.renderer == "mujoco":
-                self.viewer = OpenCVRenderer(self.sim)
+                self.viewer = OpenCVViewer(self.sim)
 
                 # Set the camera angle for viewing
                 if self.render_camera is not None:
-                    camera_id = self.sim.model.camera_name2id(self.render_camera)
-                    self.viewer.set_camera(camera_id)
+                    camera_ids = []
+                    for cam in self.render_camera:
+                        camera_id = self.sim.model.camera_name2id(cam)
+                        camera_ids.append(camera_id)
+                    self.viewer.set_camera(camera_ids)
 
             elif self.renderer == "mjviewer":
                 self.initialize_renderer()

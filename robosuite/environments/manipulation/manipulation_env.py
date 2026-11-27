@@ -25,9 +25,9 @@ class ManipulationEnv(RobotEnv):
             dict if same controller is to be used for all robots or else it should be a list of the same length as
             "robots" param
 
-        base_types (None or str or list of str): type of base, used to instantiate base models from base factory.
+        base_types (str or list of str): type of base, used to instantiate base models from base factory.
             Default is "default", which is the default base associated with the robot(s) the 'robots' specification.
-            None results in no base, and any other (valid) model overrides the default base. Should either be
+            "NullMount" results in no base, and any other (valid) model overrides the default base. Should either be
             single str if same base type is to be used for all robots or else it should be a list of the same
             length as "robots" param
 
@@ -59,9 +59,9 @@ class ManipulationEnv(RobotEnv):
 
         has_offscreen_renderer (bool): True if using off-screen rendering
 
-        render_camera (str): Name of camera to render if `has_renderer` is True. Setting this value to 'None'
+        render_camera (str or list of str): Name of camera to render if `has_renderer` is True. Setting this value to 'None'
             will result in the default angle being applied, which is useful as it can be dragged / panned by
-            the user using the mouse
+            the user using the mouse. When a list of strings is provided, it will render from multiple camera angles.
 
         render_collision_mesh (bool): True if rendering collision meshes in camera. False otherwise.
 
@@ -83,6 +83,9 @@ class ManipulationEnv(RobotEnv):
 
         hard_reset (bool): If True, re-loads model, sim, and render object upon a reset call, else,
             only calls sim.reset and resets all robosuite-internal variables
+
+        load_model_on_init (bool): If True, load and initialize the model and renderer in __init__ constructor,
+            else, initialize these components in the first call to reset()
 
         camera_names (str or list of str): name of camera to be rendered. Should either be single str if
             same name is to be used for all cameras' rendering or else it should be a list of cameras to render.
@@ -144,6 +147,7 @@ class ManipulationEnv(RobotEnv):
         horizon=1000,
         ignore_done=False,
         hard_reset=True,
+        load_model_on_init=True,
         camera_names="agentview",
         camera_heights=256,
         camera_widths=256,
@@ -187,6 +191,7 @@ class ManipulationEnv(RobotEnv):
             horizon=horizon,
             ignore_done=ignore_done,
             hard_reset=hard_reset,
+            load_model_on_init=load_model_on_init,
             camera_names=camera_names,
             camera_heights=camera_heights,
             camera_widths=camera_widths,

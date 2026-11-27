@@ -18,8 +18,8 @@ setup(
         "numpy>=1.13.3",
         "numba>=0.49.1",
         "scipy>=1.2.3",
-        "mujoco>=3.2.3",
-        "mink>=0.0.5",
+        "mujoco>=3.3.0,<3.10",  # 3.10 changed mj_fullM signature; breaks controllers/parts/controller.py
+        "qpsolvers[quadprog]>=4.3.1",
         "Pillow",
         "opencv-python",
         "pynput",
@@ -27,6 +27,11 @@ setup(
         "pytest",
         "tqdm",
     ],
+    extras_require={
+        "mink": [
+            "mink==0.0.5",
+        ],
+    },
     eager_resources=["*"],
     include_package_data=True,
     python_requires=">=3",
@@ -34,7 +39,7 @@ setup(
     author="Yuke Zhu",
     url="https://github.com/ARISE-Initiative/robosuite",
     author_email="yukez@cs.utexas.edu",
-    version="1.5.1",
+    version="1.5.2",
     long_description=long_description,
     long_description_content_type="text/markdown",
 )
